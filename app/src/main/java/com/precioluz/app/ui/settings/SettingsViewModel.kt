@@ -21,23 +21,23 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> =
         combine(settings.notifyTomorrow, settings.notifyDaily) { tomorrow, daily ->
             SettingsUiState(tomorrow, daily)
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setNotifyTomorrow(enabled: Boolean) {
         viewModelScope.launch {
             settings.setNotifyTomorrow(enabled)
-            scheduler.sync()
+            scheduler.sync(replaceExisting = true)
         }
     }
 
     fun setNotifyDaily(enabled: Boolean) {
         viewModelScope.launch {
             settings.setNotifyDaily(enabled)
-            scheduler.sync()
+            scheduler.sync(replaceExisting = true)
         }
     }
 
     fun sync() {
-        viewModelScope.launch { scheduler.sync() }
+        viewModelScope.launch { scheduler.sync(replaceExisting = false) }
     }
 }

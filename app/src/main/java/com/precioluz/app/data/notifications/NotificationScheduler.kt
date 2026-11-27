@@ -1,7 +1,9 @@
 package com.precioluz.app.data.notifications
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -21,28 +23,46 @@ class NotificationScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
 ) {
-    suspend fun sync() {
+    suspend fun sync(replaceExisting: Boolean = false) {
+        val policy = if (replaceExisting) {
+            ExistingPeriodicWorkPolicy.UPDATE
+        } else {
+            ExistingPeriodicWorkPolicy.KEEP
+        }
+
         if (settings.notifyTomorrow.first()) {
-            enqueue(WORK_TOMORROW, PriceNotificationWorker.TYPE_TOMORROW, 20, 15)
+            enqueue(WORK_TOMORROW, PriceNotificationWorker.TYPE_TOMORROW, 20, 15, policy)
         } else {
             cancel(WORK_TOMORROW)
         }
 
         if (settings.notifyDaily.first()) {
-            enqueue(WORK_DAILY, PriceNotificationWorker.TYPE_DAILY, 8, 0)
+            enqueue(WORK_DAILY, PriceNotificationWorker.TYPE_DAILY, 8, 0, policy)
         } else {
             cancel(WORK_DAILY)
         }
     }
 
-    private fun enqueue(uniqueName: String, type: String, hour: Int, minute: Int) {
+    private fun enqueue(
+        uniqueName: String,
+        type: String,
+        hour: Int,
+        minute: Int,
+        policy: ExistingPeriodicWorkPolicy,
+    ) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
         val request = PeriodicWorkRequestBuilder<PriceNotificationWorker>(24, TimeUnit.HOURS)
             .setInitialDelay(delayUntil(hour, minute), TimeUnit.MILLISECONDS)
+            .setConstraints(constraints)
             .setInputData(workDataOf(PriceNotificationWorker.KEY_TYPE to type))
             .build()
+
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             uniqueName,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            policy,
             request,
         )
     }
