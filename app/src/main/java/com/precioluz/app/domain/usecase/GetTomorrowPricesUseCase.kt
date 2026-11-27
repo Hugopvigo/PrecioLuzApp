@@ -9,5 +9,6 @@ class GetTomorrowPricesUseCase @Inject constructor(
     private val repository: PrecioLuzRepository,
 ) {
     // Los precios de mañana se publican ~20:15. Antes devuelve null.
-    operator fun invoke(): Flow<Result<DayPrices?>> = repository.getTomorrowPrices()
+    operator fun invoke(forceRefresh: Boolean = false): Flow<Result<DayPrices?>> =
+        repository.getTomorrowPrices(forceRefresh)
 }

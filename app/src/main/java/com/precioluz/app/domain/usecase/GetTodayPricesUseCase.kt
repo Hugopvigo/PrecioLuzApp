@@ -8,5 +8,6 @@ import javax.inject.Inject
 class GetTodayPricesUseCase @Inject constructor(
     private val repository: PrecioLuzRepository,
 ) {
-    operator fun invoke(): Flow<Result<DayPrices>> = repository.getTodayPrices()
+    operator fun invoke(forceRefresh: Boolean = false): Flow<Result<DayPrices>> =
+        repository.getTodayPrices(forceRefresh)
 }

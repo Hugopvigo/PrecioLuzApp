@@ -6,6 +6,7 @@ import com.precioluz.app.data.local.PriceDao
 import com.precioluz.app.data.local.PriceEntity
 import com.precioluz.app.domain.model.DayPrices
 import com.precioluz.app.domain.model.HourPrice
+import com.precioluz.app.domain.model.MADRID_ZONE
 import com.precioluz.app.domain.model.PriceTier
 import com.precioluz.app.domain.model.Tramo
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,33 +23,36 @@ class PrecioLuzRepository @Inject constructor(
     private val jsonApi: PrecioLuzJsonApi,
     private val dao: PriceDao,
 ) {
-    fun getTodayPrices(): Flow<Result<DayPrices>> = flow {
-        emit(runCatching { getPricesForDate(LocalDate.now()) })
+    fun getTodayPrices(forceRefresh: Boolean = false): Flow<Result<DayPrices>> = flow {
+        val today = LocalDate.now(MADRID_ZONE)
+        emit(runCatching { getPricesForDate(today, forceRefresh) })
     }
 
-    fun getTomorrowPrices(): Flow<Result<DayPrices?>> = flow {
+    fun getTomorrowPrices(forceRefresh: Boolean = false): Flow<Result<DayPrices?>> = flow {
         emit(runCatching {
-            val publishedAt = LocalDate.now().atTime(20, 15)
-                .atZone(ZoneId.of("Europe/Madrid"))
-            if (ZonedDateTime.now(ZoneId.of("Europe/Madrid")).isBefore(publishedAt)) null
-            else getPricesForDate(LocalDate.now().plusDays(1))
+            val now = ZonedDateTime.now(MADRID_ZONE)
+            val publishedAt = now.toLocalDate().atTime(20, 15).atZone(MADRID_ZONE)
+            if (now.isBefore(publishedAt)) {
+                null
+            } else {
+                getPricesForDate(now.toLocalDate().plusDays(1), forceRefresh)
+            }
         })
     }
 
-    private suspend fun getPricesForDate(date: LocalDate): DayPrices =
+    private suspend fun getPricesForDate(date: LocalDate, forceRefresh: Boolean): DayPrices =
         withContext(Dispatchers.IO) {
             val dateStr = date.toString()
 
-            // 1. Cache Room: si hay 24 registros, sin llamada de red.
-            // REE sirve las 24 horas a 0 cuando el día aún no está publicado:
-            // ese placeholder nunca es un precio válido, se expulsa para
-            // traer el día real en cuanto se publique (no servir ni envenenar).
-            val cached = dao.getPricesForDate(dateStr)
-            if (cached.size == 24) {
-                if (isPlaceholderDay(cached.map { it.priceKwh })) {
-                    dao.deletePricesForDate(dateStr)
-                } else {
-                    return@withContext buildDayPrices(date, cached.map { it.hour to it.priceKwh })
+            // 1. Cache Room: si hay 24 registros y no se forzó recarga, sin llamada de red.
+            if (!forceRefresh) {
+                val cached = dao.getPricesForDate(dateStr)
+                if (cached.size == 24) {
+                    if (isPlaceholderDay(cached.map { it.priceKwh })) {
+                        dao.deletePricesForDate(dateStr)
+                    } else {
+                        return@withContext buildDayPrices(date, cached.map { it.hour to it.priceKwh })
+                    }
                 }
             }
 
@@ -60,15 +63,17 @@ class PrecioLuzRepository @Inject constructor(
             listOfNotNull(response.today, response.tomorrow).forEach { saveToRoom(it) }
 
             // 4. Limpiar fechas anteriores a ayer
-            dao.deletePricesOlderThan(LocalDate.now().minusDays(1).toString())
+            dao.deletePricesOlderThan(LocalDate.now(MADRID_ZONE).minusDays(1).toString())
 
             // 5. Buscar la fecha pedida en la respuesta
             val dayJson = when (dateStr) {
-                response.today.date     -> response.today
+                response.today.date -> response.today
                 response.tomorrow?.date -> response.tomorrow
-                else                    -> throw Exception("NO_DATA")
+                else -> throw Exception("NO_DATA")
             }
-            if (dayJson.prices.size != 24 || isPlaceholderDay(dayJson.prices)) throw Exception("NO_DATA")
+            if (dayJson.prices.size != 24 || isPlaceholderDay(dayJson.prices)) {
+                throw Exception("NO_DATA")
+            }
 
             buildDayPrices(date, dayJson.prices.mapIndexed { idx, p -> idx to p })
         }
@@ -82,17 +87,17 @@ class PrecioLuzRepository @Inject constructor(
     }
 
     private fun buildDayPrices(date: LocalDate, prices: List<Pair<Int, Double>>): DayPrices {
-        val sorted  = prices.sortedBy { it.second }
+        val sorted = prices.sortedBy { it.second }
         val tierMap = sorted.mapIndexed { rank, (hour, _) ->
             hour to PriceTier.entries[minOf(3, rank / 6)]
         }.toMap()
 
         val hours = prices.map { (hour, price) ->
             HourPrice(
-                hour  = hour,
+                hour = hour,
                 price = price,
                 tramo = tramoForHour(hour, date),
-                tier  = tierMap[hour] ?: PriceTier.GREEN,
+                tier = tierMap[hour] ?: PriceTier.GREEN,
             )
         }
 
@@ -101,17 +106,19 @@ class PrecioLuzRepository @Inject constructor(
         val decorated = hours.map { h ->
             h.copy(isMin = h.hour == minH.hour, isMax = h.hour == maxH.hour)
         }
-        val bestStart  = (0..22).minBy { i -> decorated[i].price + decorated[i + 1].price }
+        val bestStart = (0..22).minBy { i -> decorated[i].price + decorated[i + 1].price }
         val worstStart = (0..22).maxBy { i -> decorated[i].price + decorated[i + 1].price }
 
         return DayPrices(
-            date        = date,
-            hours       = decorated,
-            avg         = hours.map { it.price }.average(),
-            min         = hours[minH.hour],
-            max         = hours[maxH.hour],
-            bestWindow  = bestStart..bestStart + 1,
+            date = date,
+            hours = decorated,
+            avg = hours.map { it.price }.average(),
+            min = decorated[minH.hour],
+            max = decorated[maxH.hour],
+            bestWindow = bestStart..bestStart + 1,
             worstWindow = worstStart..worstStart + 1,
+            cheapest3Hours = sorted.take(3).map { it.first }.toSet(),
+            dearest3Hours = sorted.takeLast(3).map { it.first }.toSet(),
         )
     }
 

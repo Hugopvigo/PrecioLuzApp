@@ -1,8 +1,29 @@
 package com.precioluz.app.domain.model
 
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+val MADRID_ZONE: ZoneId = ZoneId.of("Europe/Madrid")
+
+private val ES_LOCALE: Locale = Locale.forLanguageTag("es-ES")
+private val ES_LONG_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", ES_LOCALE)
+private val ES_SHORT_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM", ES_LOCALE)
+
+fun formatHour(h: Int): String = (h % 24).toString().padStart(2, '0')
+
+fun formatHourRange(h: Int): String = "${formatHour(h)}–${formatHour(h + 1)}h"
+
+fun formatEsLongDate(date: LocalDate): String =
+    date.format(ES_LONG_DATE_FORMATTER).replaceFirstChar { it.uppercase(ES_LOCALE) }
+
+fun formatEsShortDate(date: LocalDate): String =
+    date.format(ES_SHORT_DATE_FORMATTER)
 
 // Formato europeo determinista, independiente del locale del dispositivo.
 fun formatPrice(price: Double, decimals: Int = 3): String =
@@ -34,8 +55,8 @@ fun versusAverage(price: Double, avg: Double): String {
     val diff = ((price / avg - 1.0) * 100).roundToInt()
     return when {
         diff == 0 -> "En la media de hoy (${formatPrice(avg)})"
-        diff < 0  -> "${abs(diff)} % por debajo de la media de hoy (${formatPrice(avg)})"
-        else      -> "${abs(diff)} % por encima de la media de hoy (${formatPrice(avg)})"
+        diff < 0 -> "${abs(diff)} % por debajo de la media de hoy (${formatPrice(avg)})"
+        else -> "${abs(diff)} % por encima de la media de hoy (${formatPrice(avg)})"
     }
 }
 

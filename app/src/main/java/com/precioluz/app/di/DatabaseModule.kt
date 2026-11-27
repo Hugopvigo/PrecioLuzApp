@@ -21,10 +21,10 @@ object DatabaseModule {
         return Room.databaseBuilder(
             context,
             PrecioLuzDatabase::class.java,
-            "precioluz.db"
+            "precioluz.db",
         )
-        .fallbackToDestructiveMigration()
-        .build()
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
     }
 
     @Provides
