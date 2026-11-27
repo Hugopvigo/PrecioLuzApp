@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,37 +29,49 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.precioluz.app.domain.model.DayPrices
 import com.precioluz.app.domain.model.Tramo
+import com.precioluz.app.domain.model.formatHour
 import com.precioluz.app.domain.model.formatPrice
-import java.time.LocalTime
+import com.precioluz.app.ui.theme.PrecioLuzTheme
 
 // Gráfico de 24 barras: se toca o se arrastra para inspeccionar cada hora.
 @Composable
 fun PriceChart(
     day: DayPrices,
-    isToday: Boolean,
-    isDark: Boolean,
+    currentHour: Int?,
     modifier: Modifier = Modifier,
 ) {
-    val currentHour = LocalTime.now().hour.takeIf { isToday }
-    var selected by rememberSaveable { mutableIntStateOf(currentHour ?: day.min.hour) }
+    val colors = PrecioLuzTheme.colors
+    var selected by rememberSaveable(day.date) {
+        mutableIntStateOf((currentHour ?: day.min.hour).coerceIn(0, day.hours.lastIndex))
+    }
     val maxPrice = day.max.price.coerceAtLeast(0.0001)
-    val sur   = MaterialTheme.colorScheme.onSurface
-    val nowBg = if (isDark) Color(0xFF4A3108) else Color(0xFFFFDDAA)
-    val sel   = day.hours[selected]
-    val selColor = if (isDark) sel.tier.colorDark() else sel.tier.colorLight()
+    val sur = MaterialTheme.colorScheme.onSurface
+    val sel = day.hours[selected.coerceIn(0, day.hours.lastIndex)]
     val chartHeight = 140.dp
+    val avgTopPadding = (chartHeight * (1f - (day.avg / maxPrice).toFloat()) - 8.dp)
+        .coerceIn(0.dp, chartHeight - 18.dp)
 
-    GlassCard(modifier = modifier.fillMaxWidth(), isDark = isDark) {
+    val whenText = when {
+        currentHour == null -> ""
+        selected == currentHour -> " · ahora"
+        selected < currentHour -> " · ya pasó"
+        else -> ""
+    }
+    val summaryText = "${formatHour(sel.hour)}–${formatHour(sel.hour + 1)} h · ${formatPrice(sel.price)} €/kWh · " +
+        "${sel.tier.label()} · ${sel.tramo.label()}$whenText"
+
+    GlassCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
             Text(
-                text  = "Precio por horas",
+                text = "Precio por horas",
                 style = MaterialTheme.typography.titleMedium,
                 color = sur,
             )
@@ -68,27 +81,29 @@ fun PriceChart(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(day) {
+                        .semantics {
+                            contentDescription = "Gráfico de precios por horas. Seleccionada: $summaryText"
+                        }
+                        .pointerInput(day.date) {
                             detectTapGestures { offset ->
                                 selected = (offset.x / (size.width / 24f)).toInt().coerceIn(0, 23)
                             }
                         }
-                        .pointerInput(day) {
+                        .pointerInput(day.date) {
                             detectHorizontalDragGestures { change, _ ->
                                 selected = (change.position.x / (size.width / 24f)).toInt().coerceIn(0, 23)
                             }
                         },
                 ) {
-                    val barW  = size.width / 24f
-                    val gap   = barW * 0.28f
+                    val barW = size.width / 24f
+                    val gap = barW * 0.28f
                     val fillW = (barW - gap).coerceAtLeast(3f)
                     val baseline = size.height
 
                     // Franja más barata de 2 h: fondo discreto.
                     val best = day.bestWindow
                     drawRoundRect(
-                        color = (if (isDark) colorTramo(Tramo.VALLE, true) else colorTramo(Tramo.VALLE, false))
-                            .copy(alpha = .10f),
+                        color = colors.tramoColor(Tramo.VALLE).copy(alpha = 0.10f),
                         topLeft = Offset(best.first * barW, 0f),
                         size = Size(barW * best.count(), baseline),
                         cornerRadius = CornerRadius(6f, 6f),
@@ -97,22 +112,22 @@ fun PriceChart(
                     // Columna de la hora actual.
                     currentHour?.let { h ->
                         drawRect(
-                            color = nowBg.copy(alpha = if (isDark) .45f else .55f),
+                            color = colors.nowHighlight.copy(alpha = if (colors.isDark) 0.45f else 0.55f),
                             topLeft = Offset(h * barW, 0f),
                             size = Size(barW, baseline),
                         )
                     }
 
                     day.hours.forEach { h ->
-                        val pct   = 0.10f + (h.price / maxPrice).toFloat() * 0.90f
-                        val barH  = baseline * pct
-                        val x     = h.hour * barW + gap / 2f
-                        val y     = baseline - barH
-                        val color = if (isDark) h.tier.colorDark() else h.tier.colorLight()
+                        val pct = 0.10f + (h.price / maxPrice).toFloat() * 0.90f
+                        val barH = baseline * pct
+                        val x = h.hour * barW + gap / 2f
+                        val y = baseline - barH
+                        val color = colors.tierColor(h.tier)
 
                         if (h.hour == selected) {
                             drawRoundRect(
-                                color = color.copy(alpha = .20f),
+                                color = color.copy(alpha = 0.20f),
                                 topLeft = Offset(x - 4f, y - 6f),
                                 size = Size(fillW + 8f, barH + 6f),
                                 cornerRadius = CornerRadius(6f, 6f),
@@ -129,7 +144,7 @@ fun PriceChart(
                     // Línea de media discontinua.
                     val avgY = baseline - (day.avg / maxPrice).toFloat() * baseline
                     drawLine(
-                        color = sur.copy(alpha = .38f),
+                        color = sur.copy(alpha = 0.38f),
                         start = Offset(0f, avgY),
                         end = Offset(size.width, avgY),
                         strokeWidth = 1f,
@@ -139,14 +154,14 @@ fun PriceChart(
 
                 // Etiqueta de la media, sobre la línea.
                 Text(
-                    text  = "media ${formatPrice(day.avg)}",
+                    text = "media ${formatPrice(day.avg)}",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-                    color = sur.copy(alpha = .66f),
+                    color = sur.copy(alpha = 0.66f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = chartHeight * (1f - (day.avg / maxPrice).toFloat()) - 8.dp)
+                        .padding(top = avgTopPadding)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (isDark) Color(0xFF151C29) else Color(0xFFFFFFFF))
+                        .background(colors.cardBg)
                         .padding(horizontal = 4.dp, vertical = 1.dp),
                 )
             }
@@ -154,67 +169,55 @@ fun PriceChart(
             Spacer(Modifier.height(6.dp))
 
             // Franja de tramos: valle verde, llano ámbar, punta rojo.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 day.hours.forEach { h ->
                     Box(
                         Modifier
                             .weight(1f)
                             .height(5.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(colorTramo(h.tramo, isDark)),
+                            .background(colors.tramoColor(h.tramo)),
                     )
                 }
             }
 
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 listOf("00", "06", "12", "18", "23").forEach { h ->
-                    Text(h, style = MaterialTheme.typography.labelMedium, color = sur.copy(alpha = .50f))
+                    Text(h, style = MaterialTheme.typography.labelMedium, color = sur.copy(alpha = 0.50f))
                 }
             }
 
             Spacer(Modifier.height(10.dp))
-            val whenText = when {
-                currentHour == null -> ""
-                selected == currentHour -> " · ahora"
-                selected < currentHour -> " · ya pasó"
-                else -> ""
-            }
             Text(
-                text = "${hour(sel.hour)}–${hour(sel.hour + 1)} h · ${formatPrice(sel.price)} €/kWh · " +
-                    "${sel.tier.label()} · ${sel.tramo.label()}$whenText",
+                text = summaryText,
                 style = MaterialTheme.typography.labelMedium,
-                color = sur.copy(alpha = .86f),
+                color = sur.copy(alpha = 0.86f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(sur.copy(alpha = .06f))
+                    .background(sur.copy(alpha = 0.06f))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Tramo.entries.forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(colorTramo(t, isDark)))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.tramoColor(t)))
                         Spacer(Modifier.size(5.dp))
-                        Text(t.label(), style = MaterialTheme.typography.labelMedium, color = sur.copy(alpha = .60f))
+                        Text(t.label(), style = MaterialTheme.typography.labelMedium, color = sur.copy(alpha = 0.60f))
                     }
                 }
             }
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Mínima ${formatPrice(day.min.price)} a las ${hour(day.min.hour)} h · " +
-                    "Máxima ${formatPrice(day.max.price)} a las ${hour(day.max.hour)} h",
+                text = "Mínima ${formatPrice(day.min.price)} a las ${formatHour(day.min.hour)} h · " +
+                    "Máxima ${formatPrice(day.max.price)} a las ${formatHour(day.max.hour)} h",
                 style = MaterialTheme.typography.labelMedium,
-                color = sur.copy(alpha = .60f),
+                color = sur.copy(alpha = 0.60f),
             )
         }
     }
 }
-
-private fun colorTramo(tramo: Tramo, isDark: Boolean): Color =
-    if (isDark) tramo.colorDark() else tramo.colorLight()
-
-private fun hour(h: Int): String = (h % 24).toString().padStart(2, '0')
