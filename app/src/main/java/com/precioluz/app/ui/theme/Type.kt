@@ -9,42 +9,48 @@ import androidx.compose.ui.unit.sp
 val Typography = Typography(
     displayLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize   = 48.sp,
+        fontSize = 48.sp,
         lineHeight = 52.sp,
         letterSpacing = (-0.96).sp,
+        fontFeatureSettings = "tnum",
     ),
     displayMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize   = 30.sp,
+        fontSize = 30.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.6).sp,
+        fontFeatureSettings = "tnum",
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize   = 16.sp,
+        fontSize = 16.sp,
         lineHeight = 20.sp,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize   = 14.sp,
+        fontSize = 14.sp,
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize   = 12.sp,
+        fontSize = 12.sp,
         lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
     ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize   = 21.sp,
+        fontSize = 21.sp,
         letterSpacing = (-0.3).sp,
+        fontFeatureSettings = "tnum",
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize   = 17.sp,
+        fontSize = 17.sp,
+        fontFeatureSettings = "tnum",
     ),
     bodyMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize   = 14.sp,
+        fontSize = 14.sp,
+        fontFeatureSettings = "tnum",
     ),
 )
